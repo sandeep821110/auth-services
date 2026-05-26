@@ -1,0 +1,56 @@
+{
+  "name": "auth-email",
+  "version": "1.0.0",
+  "description": "Email-based authentication service",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "worker": "node src/workers/email.worker.js",
+    "test": "node node_modules/jest/bin/jest.js --config jest.config.js",
+    "test:watch": "node node_modules/jest/bin/jest.js --config jest.config.js --watch",
+    "test:coverage": "node node_modules/jest/bin/jest.js --config jest.config.js --coverage"
+  },
+  "keywords": [
+    "authentication",
+    "otp",
+    "email"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "amqplib": "^0.10.9",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "csurf": "^1.11.0",
+    "deep-email-validator": "^0.1.21",
+    "disposable-email-domains": "^1.0.62",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "express-csp-header": "^6.3.1",
+    "express-mongo-sanitize": "^2.2.0",
+    "express-rate-limit": "^7.5.1",
+    "express-session": "^1.19.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.3.0",
+    "morgan": "^1.10.1",
+    "nodemailer": "^8.0.2",
+    "passport": "^0.7.0",
+    "passport-facebook": "^3.0.0",
+    "passport-google-oauth20": "^2.0.0",
+    "redis": "^5.11.0"
+  },
+  "devDependencies": {
+    "@babel/preset-env": "^7.29.5",
+    "babel-jest": "^30.4.1",
+    "jest": "^30.4.2",
+    "nodemon": "^3.1.14",
+    "supertest": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

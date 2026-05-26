@@ -1,0 +1,103 @@
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: auth-email-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - auth-network
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:latest
+    container_name: auth-email-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - auth-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: auth-email-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - auth-network
+    restart: unless-stopped
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auth-email-service
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      MONGO_URI: mongodb://root:password@mongodb:27017/auth-db?authSource=admin
+      RABBIT_URL: amqp://guest:guest@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      EMAIL: ${EMAIL:-}
+      EMAIL_PASS: ${EMAIL_PASS:-}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - mongodb
+      - rabbitmq
+      - redis
+    networks:
+      - auth-network
+    volumes:
+      - ./logs:/app/logs
+      - ./src:/app/src
+    restart: unless-stopped
+
+  email-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auth-email-worker
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      RABBIT_URL: amqp://guest:guest@rabbitmq:5672
+      EMAIL: ${EMAIL:-}
+      EMAIL_PASS: ${EMAIL_PASS:-}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+    command: npm run worker
+    depends_on:
+      - rabbitmq
+    networks:
+      - auth-network
+    volumes:
+      - ./logs:/app/logs
+      - ./src:/app/src
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+  rabbitmq_data:
+  redis_data:
+
+networks:
+  auth-network:
+    driver: bridge
