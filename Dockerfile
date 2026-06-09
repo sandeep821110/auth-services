@@ -12,10 +12,8 @@ WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nodeuser
 
-COPY --from=builder /app/node_modules ./node_modules
-COPY . .
-
-RUN chown -R nodeuser:nodejs /app
+COPY --from=builder --chown=nodeuser:nodejs /app/node_modules ./node_modules
+COPY --chown=nodeuser:nodejs . .
 
 USER nodeuser
 

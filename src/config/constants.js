@@ -53,7 +53,7 @@ export const CONFIG = {
   EMAIL: {
     SERVICE: "gmail",
     SUBJECT_OTP: "Your OTP Code",
-    SUBJECT_WELCOME: "Welcome to Our Service",
+    SUBJECT_WELCOME: "Welcome to ChooseMood",
     SUBJECT_LOGIN: "New Sign-In to Your ChooseMood Account",
     SUBJECT_SIGNUP: "Welcome to ChooseMood - Account Created Successfully",
     SUBJECT_ORDER_CONFIRMATION: "Order Confirmed",

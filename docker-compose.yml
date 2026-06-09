@@ -48,7 +48,7 @@ services:
       - .env
     environment:
       NODE_ENV: development
-      PORT: 3000
+      PORT: 5000
       MONGO_URI: mongodb://root:password@mongodb:27017/auth-db?authSource=admin
       RABBIT_URL: amqp://guest:guest@rabbitmq:5672
       REDIS_URL: redis://redis:6379
@@ -57,7 +57,7 @@ services:
       EMAIL_USER: ${EMAIL_USER:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
     ports:
-      - "3000:3000"
+      - "5000:5000"
     depends_on:
       - mongodb
       - rabbitmq

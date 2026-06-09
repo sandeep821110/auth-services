@@ -359,6 +359,8 @@ const verifyOTP = async (req, res) => {
         type: notificationType,
         email: user.email,
         name: user.name || "User",
+        ip: req.ip || req.connection?.remoteAddress,
+        userAgent: req.headers["user-agent"] || "Unknown",
       })
       .catch((err) => logger.error("Failed to queue auth notification", err));
 
@@ -686,6 +688,18 @@ const login = async (req, res) => {
         email: trimmedEmail,
         userId: user._id,
       });
+
+      const loginIP = req.ip || req.connection?.remoteAddress;
+      const loginUserAgent = req.headers["user-agent"] || "Unknown";
+      queueService
+        .sendEmailQueue({
+          type: "login-notification",
+          email: user.email,
+          name: user.name || "User",
+          ip: loginIP,
+          userAgent: loginUserAgent,
+        })
+        .catch((err) => logger.error("Failed to queue login notification", err));
     } else {
       const now = Date.now();
       if (

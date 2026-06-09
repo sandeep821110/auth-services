@@ -8,7 +8,7 @@
 export EMAIL=your-email@gmail.com
 export EMAIL_PASS=your-app-password
 
-# Start all services
+# Start all services (MongoDB, RabbitMQ, Redis, auth-service, email-worker)
 docker-compose up -d
 
 # View logs
@@ -43,7 +43,7 @@ npm run worker
 ```bash
 # Create production .env
 NODE_ENV=production
-PORT=3000
+PORT=5000
 MONGO_URI=<your-mongodb-uri>
 RABBIT_URL=<your-rabbitmq-uri>
 REDIS_URL=<your-redis-uri>
@@ -59,20 +59,22 @@ docker build -t auth-email:latest .
 # Run with environment file
 docker run -d \
   --env-file .env \
-  --publish 3000:3000 \
+  --publish 5000:5000 \
   --name auth-email \
   auth-email:latest
 ```
 
 ### Kubernetes Deployment
 ```bash
-# Apply configurations
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/service.yaml
+# Apply all manifests
+kubectl apply -f k8s/ -n choosemood
 
 # Check status
-kubectl get pods
-kubectl logs deployment/auth-email
+kubectl get pods -n choosemood
+kubectl logs deployment/auth-email -n choosemood
+
+# Scale
+kubectl scale deployment/auth-email --replicas=3 -n choosemood
 ```
 
 ### AWS ECS Deployment
@@ -94,10 +96,10 @@ aws ecs create-service --cluster production --service-name auth-email --task-def
 
 ```bash
 # Check API health
-curl http://localhost:3000/health
+curl http://localhost:5000/health
 
 # Check MongoDB
-curl -X POST http://localhost:3000/api/auth/send-otp \
+curl -X POST http://localhost:5000/api/auth/send-otp \
   -H "Content-Type: application/json" \
   -d '{"email": "test@example.com"}'
 ```

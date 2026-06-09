@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth-email
+  namespace: choosemood
+  labels:
+    app: auth-email
+    service: backend
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: auth-email
+  template:
+    metadata:
+      labels:
+        app: auth-email
+    spec:
+      containers:
+        - name: auth-email
+          image: your-registry.azurecr.io/auth-email:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "5000"
+            - name: JWT_ACCESS_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: JWT_ACCESS_SECRET
+            - name: JWT_REFRESH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: JWT_REFRESH_SECRET
+            - name: JWT_ACCESS_EXPIRES
+              valueFrom:
+                configMapKeyRef:
+                  name: choosemood-config
+                  key: JWT_ACCESS_EXPIRES
+            - name: JWT_REFRESH_EXPIRES
+              valueFrom:
+                configMapKeyRef:
+                  name: choosemood-config
+                  key: JWT_REFRESH_EXPIRES
+            - name: MAX_CONCURRENT_SESSIONS
+              valueFrom:
+                configMapKeyRef:
+                  name: choosemood-config
+                  key: MAX_CONCURRENT_SESSIONS
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: MONGO_URI_AUTH
+            - name: RABBIT_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: choosemood-config
+                  key: RABBIT_URL
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: choosemood-config
+                  key: REDIS_URL
+            - name: EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: EMAIL
+            - name: EMAIL_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: EMAIL_PASS
+            - name: GOOGLE_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: GOOGLE_CLIENT_ID
+            - name: GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: GOOGLE_CLIENT_SECRET
+            - name: SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: choosemood-secrets
+                  key: SESSION_SECRET
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
