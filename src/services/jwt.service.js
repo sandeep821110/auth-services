@@ -10,12 +10,21 @@ if (!ACCESS_SECRET || !REFRESH_SECRET) {
   process.exit(1);
 }
 
+const VALID_ADMIN_LEVELS = ["superadmin", "manager", "support"];
+const VALID_STATUSES = ["active", "inactive", "suspended", "pending"];
+
 export const signAccessToken = (payload) => {
   try {
+    const rawLevel = payload.adminLevel || "superadmin";
+    const rawStatus = payload.status || "active";
     const claims = {
       id: payload.id,
       email: payload.email,
       role: payload.role,
+      adminLevel: VALID_ADMIN_LEVELS.includes(rawLevel) ? rawLevel : "superadmin",
+      permissions: payload.permissions || [],
+      routes: payload.routes || [],
+      status: VALID_STATUSES.includes(rawStatus) ? rawStatus : "active",
       tokenVersion: payload.tokenVersion || 0,
     };
     return jwt.sign(claims, ACCESS_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRES });

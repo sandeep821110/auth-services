@@ -62,6 +62,8 @@ async function authenticate(req, res, next) {
       email: user.email,
       role: user.role,
       name: user.name,
+      adminLevel: user.adminLevel || "superadmin",
+      permissions: user.permissions || [],
     };
 
     next();

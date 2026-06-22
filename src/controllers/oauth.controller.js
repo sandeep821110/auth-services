@@ -35,6 +35,8 @@ export const googleCallback = async (req, res) => {
       id: user._id,
       email: user.email,
       role: user.role,
+      adminLevel: user.adminLevel || "superadmin",
+      permissions: user.permissions || [],
       tokenVersion: user.tokenVersion,
     });
 

@@ -5,7 +5,8 @@ import User from "../models/user.model.js";
 export async function listSessions(userId) {
   try {
     const userTokensKey = `user_tokens:${userId}`;
-    const jtis = await redis.sMembers(userTokensKey);
+    let jtis = await redis.sMembers(userTokensKey);
+    jtis = [...new Set(jtis)];
 
     if (!jtis.length) return [];
 

@@ -55,7 +55,7 @@ export function configurePassport() {
 
     logger.info("Google OAuth2 strategy configured");
   } else {
-    logger.warn("Google OAuth not configured — set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
+    logger.info("Google OAuth not configured — skipping (optional)");
   }
 
   passport.serializeUser((user, done) => {

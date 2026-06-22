@@ -39,6 +39,19 @@ const UserSchema = new mongoose.Schema(
       facebookId: { type: String, sparse: true, index: true },
     },
     avatar: { type: String, default: null },
+    phone: {
+      type: String,
+      default: null,
+    },
+    gender: {
+      type: String,
+      enum: ["male", "female", "other", null],
+      default: null,
+    },
+    dateOfBirth: {
+      type: Date,
+      default: null,
+    },
     role: {
       type: String,
       enum: {
@@ -48,6 +61,18 @@ const UserSchema = new mongoose.Schema(
       required: true,
       default: "user",
       index: true,
+    },
+    adminLevel: {
+      type: String,
+      enum: {
+        values: ["superadmin", "manager", "support"],
+        message: "Admin level must be superadmin, manager, or support",
+      },
+      default: "superadmin",
+    },
+    permissions: {
+      type: [String],
+      default: undefined,
     },
     verified: {
       type: Boolean,
@@ -65,11 +90,28 @@ const UserSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: {
-        values: ["active", "inactive", "suspended"],
-        message: "Status must be active, inactive, or suspended",
+        values: ["active", "inactive", "suspended", "pending"],
+        message: "Status must be active, inactive, suspended, or pending",
       },
       default: "active",
       index: true,
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+    rejectionReason: {
+      type: String,
+      default: null,
+    },
+    routes: {
+      type: [String],
+      default: undefined,
     },
     otpAttempts: {
       type: Number,

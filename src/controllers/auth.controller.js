@@ -4,6 +4,7 @@ import otpService from "../services/otp.service.js";
 import refreshService from "../services/refresh.service.js";
 import sessionService from "../services/session.service.js";
 import queueService from "../services/queue.service.js";
+import { sendDirectEmail } from "../services/email.service.js";
 import logger from "../utils/logger.js";
 import { isMongoDBConnected } from "../config/mongodb.js";
 import emailValidator from "../utils/email.validator.js";
@@ -54,10 +55,18 @@ const auditLog = (event, details = {}) => {
 };
 
 const issueTokens = async (user, req, res) => {
+  if (user.role === "admin" && user.status === "pending") {
+    throw new Error("Admin account is pending approval");
+  }
+
   const accessToken = jwtService.signAccessToken({
     id: user._id,
     email: user.email,
     role: user.role,
+    adminLevel: user.adminLevel || "superadmin",
+    permissions: user.permissions || [],
+    routes: user.routes || [],
+    status: user.status || "active",
     tokenVersion: user.tokenVersion,
   });
 
@@ -140,13 +149,26 @@ const sendOTP = async (req, res) => {
     }
 
     const otp = await otpService.generateOTP(trimmedEmail);
+    const isAdmin = user.role === "admin";
     const queued = await queueService.sendEmailQueue({
       email: trimmedEmail,
       otp,
+      type: isAdmin ? "otp-admin" : "otp",
     });
 
     if (!queued) {
-      logger.warn(`Email queue failed for: ${trimmedEmail}`);
+      logger.warn(`Email queue failed for: ${trimmedEmail}, trying direct email`);
+      if (isAdmin) {
+        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+        if (sent) {
+          logger.info(`Direct admin email sent to: ${trimmedEmail}`);
+          return res.status(200).json({
+            message: "OTP sent successfully",
+            expiresIn: OTP_TIMEOUT,
+          });
+        }
+      }
+      logger.warn(`Direct email also failed for: ${trimmedEmail}`);
       return res.status(200).json({
         message: "OTP generated but email service unavailable",
         otp_for_testing: !isProduction() ? otp : undefined,
@@ -256,12 +278,25 @@ const resendOTP = async (req, res) => {
     user.lastOTPAt = new Date();
     await user.save();
 
+    const isAdmin = user.role === "admin";
     const queued = await queueService.sendEmailQueue({
       email: trimmedEmail,
       otp,
+      type: isAdmin ? "otp-admin" : "otp",
     });
 
     if (!queued) {
+      logger.warn(`Resend: email queue failed for: ${trimmedEmail}, trying direct email`);
+      if (isAdmin) {
+        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+        if (sent) {
+          logger.info(`Direct admin email resent to: ${trimmedEmail}`);
+          return res.status(200).json({
+            message: "OTP resent successfully",
+            expiresIn: OTP_TIMEOUT,
+          });
+        }
+      }
       return res.status(200).json({
         message: "OTP generated but email service unavailable",
         otp_for_testing: !isProduction() ? otp : undefined,
@@ -349,7 +384,7 @@ const verifyOTP = async (req, res) => {
     user.lastLoginAt = new Date();
     user.lastLoginIP = req.ip || req.connection?.remoteAddress;
     user.authMethod = "otp";
-    await user.save();
+    await user.save({ validateModifiedOnly: true });
 
     const notificationType = isNewVerification
       ? "signup-notification"
@@ -375,6 +410,8 @@ const verifyOTP = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        adminLevel: user.adminLevel,
+        routes: user.routes || [],
         authMethod: user.authMethod,
         avatar: user.avatar,
       },
@@ -757,6 +794,7 @@ const login = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        adminLevel: user.adminLevel,
         authMethod: user.authMethod,
         avatar: user.avatar,
       },
@@ -859,6 +897,8 @@ const refreshToken = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        adminLevel: user.adminLevel,
+        routes: user.routes || [],
       },
       ...tokens,
     });
@@ -1058,6 +1098,92 @@ const changePassword = async (req, res) => {
   }
 };
 
+const completeProfile = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { name, phone, gender, dateOfBirth } = req.body;
+
+    const updateData = {};
+    if (name !== undefined) {
+      if (typeof name !== "string" || name.trim().length < 2) {
+        return res.status(400).json({
+          error: "Name must be at least 2 characters",
+          code: "INVALID_NAME",
+        });
+      }
+      updateData.name = name.trim();
+    }
+    if (phone !== undefined) {
+      const phoneStr = String(phone).replace(/\D/g, "");
+      if (phoneStr.length < 10) {
+        return res.status(400).json({
+          error: "Phone must be at least 10 digits",
+          code: "INVALID_PHONE",
+        });
+      }
+      updateData.phone = phoneStr;
+    }
+    if (gender !== undefined) {
+      if (!["male", "female", "other"].includes(gender)) {
+        return res.status(400).json({
+          error: "Gender must be male, female, or other",
+          code: "INVALID_GENDER",
+        });
+      }
+      updateData.gender = gender;
+    }
+    if (dateOfBirth !== undefined) {
+      const dob = new Date(dateOfBirth);
+      if (isNaN(dob.getTime())) {
+        return res.status(400).json({
+          error: "Invalid date of birth",
+          code: "INVALID_DATE",
+        });
+      }
+      updateData.dateOfBirth = dob;
+    }
+
+    const user = await User.findByIdAndUpdate(userId, updateData, {
+      new: true,
+      runValidators: true,
+    }).select("-otpAttempts -lastOTPAt -__v -password");
+
+    if (!user) {
+      return res.status(404).json({
+        error: "User not found",
+        code: "USER_NOT_FOUND",
+      });
+    }
+
+    auditLog("PROFILE_COMPLETED", { userId });
+
+    res.status(200).json({
+      message: "Profile completed successfully",
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        gender: user.gender,
+        dateOfBirth: user.dateOfBirth,
+        role: user.role,
+        authMethod: user.authMethod,
+        avatar: user.avatar,
+      },
+    });
+  } catch (err) {
+    logger.error("Error in completeProfile:", err);
+    if (err.name === "ValidationError") {
+      return res
+        .status(400)
+        .json({ error: err.message, code: "VALIDATION_ERROR" });
+    }
+    res
+      .status(500)
+      .json({ error: "Failed to complete profile", code: "SERVER_ERROR" });
+  }
+};
+
 const setupAdmin = async (req, res) => {
   try {
     if (!isMongoDBConnected()) {
@@ -1066,7 +1192,7 @@ const setupAdmin = async (req, res) => {
         .json({ error: "Service unavailable", code: "SERVICE_UNAVAILABLE" });
     }
 
-    const { name, email, secretKey } = req.body;
+    const { name, email, secretKey, adminLevel } = req.body;
 
     const expectedKey =
       process.env.ADMIN_SETUP_SECRET || "admin-setup-key-2024";
@@ -1082,40 +1208,71 @@ const setupAdmin = async (req, res) => {
         .json({ error: "Valid email is required", code: "INVALID_EMAIL" });
     }
 
+    const permittedLevels = ["superadmin", "manager", "support"];
+    const level = adminLevel && permittedLevels.includes(adminLevel) ? adminLevel : "superadmin";
+
     const trimmedEmail = email.trim().toLowerCase();
+    const existingAdminCount = await User.countDocuments({ role: "admin", status: "active" });
+    const isFirstAdmin = existingAdminCount === 0;
+
     let user = await User.findOne({ email: trimmedEmail });
 
     if (user) {
       user.role = "admin";
+      user.adminLevel = level;
       user.name = name?.trim() || user.name;
       user.tokenVersion = (user.tokenVersion || 0) + 1;
+      if (!isFirstAdmin && user.status === "active") {
+        user.status = "pending";
+        user.approvedBy = null;
+        user.approvedAt = null;
+      }
       await user.save();
-      logger.info(`Existing user promoted to admin: ${trimmedEmail}`);
+      logger.info(`Existing user promoted to admin: ${trimmedEmail} (level: ${level})`);
     } else {
       user = await User.create({
         name: name?.trim() || "Admin",
         email: trimmedEmail,
         role: "admin",
+        adminLevel: level,
         verified: true,
         verifiedAt: new Date(),
-        status: "active",
+        status: isFirstAdmin ? "active" : "pending",
       });
-      logger.info(`Admin user created: ${trimmedEmail}`);
+      logger.info(`Admin user created: ${trimmedEmail} (level: ${level}, status: ${user.status})`);
     }
 
-    const tokens = await issueTokens(user, req, res);
+    if (isFirstAdmin) {
+      const tokens = await issueTokens(user, req, res);
 
-    auditLog("ADMIN_SETUP", { email: trimmedEmail });
+      auditLog("ADMIN_SETUP", { email: trimmedEmail, adminLevel: level });
+
+      return res.status(201).json({
+        message: "Admin setup complete",
+        user: {
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          adminLevel: user.adminLevel,
+          status: user.status,
+        },
+        ...tokens,
+      });
+    }
+
+    auditLog("ADMIN_SETUP_PENDING", { email: trimmedEmail, adminLevel: level });
 
     res.status(201).json({
-      message: "Admin setup complete",
+      message: "Admin created and pending approval. A superadmin must approve this account before access is granted.",
       user: {
         id: user._id,
         name: user.name,
         email: user.email,
         role: user.role,
+        adminLevel: user.adminLevel,
+        status: user.status,
       },
-      ...tokens,
     });
   } catch (err) {
     logger.error("Error in setupAdmin:", err);
@@ -1138,6 +1295,7 @@ export {
   revokeSessionById,
   revokeAllSessions,
   changePassword,
+  completeProfile,
   setupAdmin,
 };
 
@@ -1154,5 +1312,6 @@ export default {
   revokeSessionById,
   revokeAllSessions,
   changePassword,
+  completeProfile,
   setupAdmin,
 };

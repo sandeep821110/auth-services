@@ -28,7 +28,7 @@ async function connectRabbit() {
     logger.info("RabbitMQ Connected Successfully");
 
   } catch (error) {
-    logger.error("Failed to connect to RabbitMQ:", error);
+    logger.warn("Failed to connect to RabbitMQ:", error.message);
     throw error;
   }
 }

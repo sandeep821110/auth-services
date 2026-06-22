@@ -7,10 +7,15 @@ import cookieParser from "cookie-parser";
 import session from "express-session";
 import passport from "passport";
 import mongoose from "mongoose";
+import path from "path";
+import { fileURLToPath } from "url";
 import { globalLimiter } from "./middleware/rateLimiter.middleware.js";
 import { configurePassport } from "./config/passport.js";
 
 import authRoutes from "./routes/auth.routes.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 
@@ -26,7 +31,7 @@ app.use(
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://*.googleusercontent.com"],
+        imgSrc: ["'self'", "data:", "https://*.googleusercontent.com", "https://api.dicebear.com"],
         connectSrc: ["'self'", "https://accounts.google.com"],
         frameSrc: ["'self'", "https://accounts.google.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
@@ -159,6 +164,8 @@ app.use((req, res, next) => {
   );
   next();
 });
+
+app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
 app.use("/api/auth", globalLimiter);
 app.use("/api/auth", authRoutes);
