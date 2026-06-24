@@ -28,7 +28,15 @@ async function authenticate(req, res, next) {
       });
     }
 
-    const user = await User.findById(payload.id).select("-__v");
+    const userId = payload.id || payload.userId;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid token payload",
+        code: "INVALID_TOKEN_PAYLOAD",
+      });
+    }
+    const user = await User.findById(userId).select("-__v");
     if (!user) {
       return res.status(401).json({
         success: false,

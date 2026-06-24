@@ -158,15 +158,13 @@ const sendOTP = async (req, res) => {
 
     if (!queued) {
       logger.warn(`Email queue failed for: ${trimmedEmail}, trying direct email`);
-      if (isAdmin) {
-        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
-        if (sent) {
-          logger.info(`Direct admin email sent to: ${trimmedEmail}`);
-          return res.status(200).json({
-            message: "OTP sent successfully",
-            expiresIn: OTP_TIMEOUT,
-          });
-        }
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      if (sent) {
+        logger.info(`Direct email sent to: ${trimmedEmail}`);
+        return res.status(200).json({
+          message: "OTP sent successfully",
+          expiresIn: OTP_TIMEOUT,
+        });
       }
       logger.warn(`Direct email also failed for: ${trimmedEmail}`);
       return res.status(200).json({
@@ -287,15 +285,13 @@ const resendOTP = async (req, res) => {
 
     if (!queued) {
       logger.warn(`Resend: email queue failed for: ${trimmedEmail}, trying direct email`);
-      if (isAdmin) {
-        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
-        if (sent) {
-          logger.info(`Direct admin email resent to: ${trimmedEmail}`);
-          return res.status(200).json({
-            message: "OTP resent successfully",
-            expiresIn: OTP_TIMEOUT,
-          });
-        }
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      if (sent) {
+        logger.info(`Direct email resent to: ${trimmedEmail}`);
+        return res.status(200).json({
+          message: "OTP resent successfully",
+          expiresIn: OTP_TIMEOUT,
+        });
       }
       return res.status(200).json({
         message: "OTP generated but email service unavailable",
@@ -506,6 +502,15 @@ const signup = async (req, res) => {
         });
 
         if (!queued) {
+          logger.warn(`Signup: email queue failed for: ${trimmedEmail}, trying direct email`);
+          const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+          if (sent) {
+            logger.info(`Signup: direct email sent to: ${trimmedEmail}`);
+            return res.status(200).json({
+              message: "OTP sent successfully",
+              expiresIn: OTP_TIMEOUT,
+            });
+          }
           return res.status(200).json({
             message: "OTP generated but email service unavailable",
             otp_for_testing: !isProduction() ? otp : undefined,
@@ -596,6 +601,15 @@ const signup = async (req, res) => {
     });
 
     if (!queued) {
+      logger.warn(`Signup: email queue failed for: ${trimmedEmail}, trying direct email`);
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      if (sent) {
+        logger.info(`Signup: direct email sent to: ${trimmedEmail}`);
+        return res.status(200).json({
+          message: "OTP sent successfully",
+          expiresIn: OTP_TIMEOUT,
+        });
+      }
       return res.status(200).json({
         message: "OTP generated but email service unavailable",
         otp_for_testing: !isProduction() ? otp : undefined,
@@ -772,6 +786,15 @@ const login = async (req, res) => {
       });
 
       if (!queued) {
+        logger.warn(`Login: email queue failed for: ${trimmedEmail}, trying direct email`);
+        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+        if (sent) {
+          logger.info(`Login: direct email sent to: ${trimmedEmail}`);
+          return res.status(200).json({
+            message: "OTP sent successfully",
+            expiresIn: OTP_TIMEOUT,
+          });
+        }
         return res.status(200).json({
           message: "OTP generated but email service unavailable",
           otp_for_testing: !isProduction() ? otp : undefined,

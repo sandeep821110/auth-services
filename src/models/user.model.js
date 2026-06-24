@@ -64,11 +64,7 @@ const UserSchema = new mongoose.Schema(
     },
     adminLevel: {
       type: String,
-      enum: {
-        values: ["superadmin", "manager", "support"],
-        message: "Admin level must be superadmin, manager, or support",
-      },
-      default: "superadmin",
+      default: null,
     },
     permissions: {
       type: [String],
