@@ -150,6 +150,11 @@ const sendOTP = async (req, res) => {
 
     const otp = await otpService.generateOTP(trimmedEmail);
     const isAdmin = user.role === "admin";
+
+    user.otpAttempts = (user.otpAttempts || 0) + 1;
+    user.lastOTPAt = new Date();
+    await user.save();
+
     const queued = await queueService.sendEmailQueue({
       email: trimmedEmail,
       otp,
@@ -158,7 +163,7 @@ const sendOTP = async (req, res) => {
 
     if (!queued) {
       logger.warn(`Email queue failed for: ${trimmedEmail}, trying direct email`);
-      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
       if (sent) {
         logger.info(`Direct email sent to: ${trimmedEmail}`);
         return res.status(200).json({
@@ -285,7 +290,7 @@ const resendOTP = async (req, res) => {
 
     if (!queued) {
       logger.warn(`Resend: email queue failed for: ${trimmedEmail}, trying direct email`);
-      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
       if (sent) {
         logger.info(`Direct email resent to: ${trimmedEmail}`);
         return res.status(200).json({
@@ -503,7 +508,7 @@ const signup = async (req, res) => {
 
         if (!queued) {
           logger.warn(`Signup: email queue failed for: ${trimmedEmail}, trying direct email`);
-          const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+          const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
           if (sent) {
             logger.info(`Signup: direct email sent to: ${trimmedEmail}`);
             return res.status(200).json({
@@ -602,7 +607,7 @@ const signup = async (req, res) => {
 
     if (!queued) {
       logger.warn(`Signup: email queue failed for: ${trimmedEmail}, trying direct email`);
-      const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
       if (sent) {
         logger.info(`Signup: direct email sent to: ${trimmedEmail}`);
         return res.status(200).json({
@@ -787,7 +792,7 @@ const login = async (req, res) => {
 
       if (!queued) {
         logger.warn(`Login: email queue failed for: ${trimmedEmail}, trying direct email`);
-        const sent = await sendDirectEmail({ email: trimmedEmail, otp });
+        const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
         if (sent) {
           logger.info(`Login: direct email sent to: ${trimmedEmail}`);
           return res.status(200).json({

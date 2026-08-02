@@ -170,7 +170,7 @@ app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 app.use("/api/auth", globalLimiter);
 app.use("/api/auth", authRoutes);
 
-app.get("/health", (req, res) => {
+app.get(["/health", "/api/health"], (req, res) => {
   const mongoStatus = mongoose.connection.readyState;
   const mongoStatusText = {
     0: "disconnected",
@@ -211,4 +211,5 @@ app.use((err, req, res, next) => {
 });
 
 export default app;
+
 

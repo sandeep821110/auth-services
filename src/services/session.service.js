@@ -70,7 +70,7 @@ export async function revokeAllSessions(userId, excludeJti = null) {
     }
 
     if (excludeJti) {
-      const newSet = jtis.filter((jti) => jti === excludeJti);
+      const newSet = jtis.filter((jti) => jti !== excludeJti);
       if (newSet.length) {
         await redis.del(userTokensKey);
         await redis.sAdd(userTokensKey, excludeJti);

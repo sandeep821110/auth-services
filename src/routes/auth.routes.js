@@ -47,6 +47,7 @@ router.post("/admin/:id/approve", authMiddleware.authenticate, superadminOnly, a
 router.post("/admin/:id/reject", authMiddleware.authenticate, superadminOnly, adminController.rejectAdmin);
 router.put("/admin/:id/routes", authMiddleware.authenticate, superadminOnly, adminController.assignRoutes);
 router.get("/admin/:id/routes", authMiddleware.authenticate, superadminOnly, adminController.getAdminRoutes);
+router.delete("/admin/:id", authMiddleware.authenticate, superadminOnly, adminController.deleteAdmin);
 
 router.get("/google", passport.authenticate("google", { session: false, scope: ["profile", "email"] }));
 router.get(

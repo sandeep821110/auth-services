@@ -245,4 +245,24 @@ export const getAdminRoutes = async (req, res) => {
   }
 };
 
+export const deleteAdmin = async (req, res) => {
+  try {
+    const admin = await User.findOne({ _id: req.params.id, role: "admin" });
+    if (!admin) return res.status(404).json({ success: false, message: "Admin not found" });
+
+    if (req.user.id === admin._id.toString()) {
+      return res.status(400).json({ success: false, message: "Cannot delete yourself" });
+    }
+
+    await User.deleteOne({ _id: admin._id });
+
+    logger.info(`Admin deleted: ${admin.email} (${admin._id}) by ${req.user.id}`);
+
+    res.json({ success: true, message: "Admin deleted permanently" });
+  } catch (err) {
+    logger.error("deleteAdmin error:", err.message);
+    res.status(500).json({ success: false, message: "Failed to delete admin" });
+  }
+};
+
 export { ALL_PERMISSIONS, ALL_ROUTES };

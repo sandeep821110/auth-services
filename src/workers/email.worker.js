@@ -95,10 +95,10 @@ async function startWorker() {
     logger.info("Email Worker started successfully");
 
     // Configure email transporters
-    const from = process.env.EMAIL_FROM || email;
+    const riderFrom = `"Rocket Rush Express" <${process.env.EMAIL_FROM || email}>`;
     const customerEmail = process.env.CUSTOMER_EMAIL || process.env.EMAIL;
     const customerEmailPass = process.env.CUSTOMER_EMAIL_PASS || process.env.EMAIL_PASS;
-    const customerFrom = process.env.CUSTOMER_EMAIL_FROM || process.env.EMAIL_FROM || customerEmail;
+    const customerFrom = `"ChooseMood" <${process.env.CUSTOMER_EMAIL_FROM || process.env.EMAIL_FROM || customerEmail}>`;
 
     const riderTransporter = nodemailer.createTransport({
       service: "gmail",
@@ -118,7 +118,7 @@ async function startWorker() {
 
     const riderTypes = new Set(["rider-otp", "out-for-delivery", "delivery-confirmed", "otp-delivery"]);
     const getEmailConfig = (type) => riderTypes.has(type)
-      ? { transporter: riderTransporter, from }
+      ? { transporter: riderTransporter, from: riderFrom }
       : { transporter: customerTransporter, from: customerFrom };
 
     // Test email connections
@@ -151,44 +151,43 @@ async function startWorker() {
             const { transporter, from: mailFrom } = getEmailConfig(type);
             await transporter.sendMail({
               from: mailFrom,
+              replyTo: mailFrom,
               to: data.email,
-              subject: "Your OTP Code - ChooseMood",
+              subject: "Your ChooseMood Verification Code",
               html: `
-                <div style="max-width: 520px; margin: 0 auto; font-family: 'Segoe UI', Roboto, Arial, sans-serif; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 20px; padding: 2px;">
-                  <div style="background: #ffffff; border-radius: 18px; padding: 40px 36px;">
-                    <div style="text-align: center; margin-bottom: 28px;">
-                      <div style="display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; background: linear-gradient(135deg, #667eea, #764ba2); border-radius: 50%; margin-bottom: 14px;">
-                        <span style="font-size: 30px; line-height: 1;">&#127881;</span>
-                      </div>
-                      <h1 style="margin: 0; font-size: 24px; font-weight: 700; color: #1a1a2e;">Welcome to ChooseMood!</h1>
-                      <p style="margin: 6px 0 0; color: #6b7280; font-size: 15px;">You're just one step away from exploring amazing products</p>
-                    </div>
-
-                    <p style="font-size: 15px; color: #374151; margin: 0 0 20px; line-height: 1.6;">Use the verification code below to complete your sign-in and start discovering products curated just for you.</p>
-
-                    <div style="background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 14px; padding: 28px 24px; text-align: center; margin-bottom: 20px;">
-                      <p style="margin: 0 0 16px; font-size: 13px; color: #6b7280; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;">Verification Code</p>
-                      <div style="display: inline-block; background: #ffffff; border: 2px dashed #667eea; border-radius: 12px; padding: 16px 32px; margin-bottom: 8px;">
-                        <span style="font-size: 42px; letter-spacing: 14px; font-weight: 800; color: #1a1a2e; font-family: 'SF Mono', 'Fira Code', 'Courier New', monospace;">${data.otp}</span>
-                      </div>
-                      <p style="margin: 14px 0 0; font-size: 14px; color: #991b1b;">
-                        &#9200; This code expires in <strong>5 minutes</strong>
-                      </p>
-                    </div>
-
-                    <div style="text-align: center; margin-bottom: 24px;">
-                      <p style="margin: 0; font-size: 14px; color: #374151;">Not expecting this email?</p>
-                      <p style="margin: 4px 0 0; font-size: 13px; color: #6b7280;">You can safely ignore it. Someone may have entered your email by accident.</p>
-                    </div>
-
-                    <div style="text-align: center; padding-top: 20px; border-top: 1px solid #e5e7eb;">
-                      <p style="margin: 0 0 4px; font-size: 13px; color: #6b7280;">Happy shopping at <strong>ChooseMood</strong></p>
-                      <p style="margin: 0; font-size: 12px; color: #9ca3af;">&copy; ${new Date().getFullYear()} ChooseMood. All rights reserved.</p>
-                    </div>
-                  </div>
-                </div>
+                <table cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f4f4f4;padding:20px 0;">
+                  <tr><td align="center">
+                    <table cellpadding="0" cellspacing="0" border="0" width="480" style="background:#ffffff;border-radius:8px;overflow:hidden;font-family:Arial,Helvetica,sans-serif;">
+                      <tr>
+                        <td style="background:#1a1a2e;padding:24px 32px;text-align:center;">
+                          <h1 style="color:#ffffff;margin:0;font-size:20px;font-weight:600;">ChooseMood</h1>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="padding:32px 32px 24px;">
+                          <p style="font-size:15px;color:#333333;margin:0 0 20px;line-height:1.6;">Use the verification code below to complete your sign-in.</p>
+                          <table cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f8f8f8;border:1px solid #e0e0e0;border-radius:8px;">
+                            <tr>
+                              <td align="center" style="padding:24px 16px 16px;">
+                                <p style="font-size:11px;color:#888888;margin:0 0 12px;text-transform:uppercase;letter-spacing:1.5px;">Verification Code</p>
+                                <p style="font-size:40px;letter-spacing:10px;font-weight:700;color:#1a1a2e;margin:0 0 12px;font-family:'Courier New',monospace;">${data.otp}</p>
+                                <p style="font-size:13px;color:#cc0000;margin:0;">Expires in 5 minutes</p>
+                              </td>
+                            </tr>
+                          </table>
+                          <p style="font-size:13px;color:#888888;margin:20px 0 0;line-height:1.5;">If you did not request this code, you can safely ignore this email.</p>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td style="background:#f8f8f8;padding:16px 32px;text-align:center;border-top:1px solid #e0e0e0;">
+                          <p style="font-size:12px;color:#aaaaaa;margin:0;">&copy; ${new Date().getFullYear()} ChooseMood. All rights reserved.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td></tr>
+                </table>
               `,
-              text: `WELCOME TO CHOOSEMOOD!\n\nYou're just one step away from exploring amazing products.\n\nYour verification code is:\n\n${data.otp}\n\nThis code expires in 5 minutes.\n\nIf you did not request this, please ignore this email.`
+              text: `Your ChooseMood Verification Code\n\nVerification Code: ${data.otp}\n\nThis code expires in 5 minutes.\n\nIf you did not request this code, you can safely ignore this email.\n\n&copy; ${new Date().getFullYear()} ChooseMood`
             });
             break;
           }
