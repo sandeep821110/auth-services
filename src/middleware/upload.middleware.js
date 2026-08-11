@@ -1,24 +1,15 @@
 import multer from "multer";
-import path from "path";
-import fs from "fs";
-import { fileURLToPath } from "url";
+import { CloudinaryStorage } from "multer-storage-cloudinary";
+import cloudinary from "../config/cloudinary.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const avatarsDir = path.resolve(__dirname, "../../uploads/avatars");
-if (!fs.existsSync(avatarsDir)) {
-  fs.mkdirSync(avatarsDir, { recursive: true });
-}
-
-const avatarStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, avatarsDir);
-  },
-  filename: (req, file, cb) => {
-    const userId = req.user?.id || "unknown";
-    const ext = path.extname(file.originalname) || ".jpg";
-    cb(null, `avatar-${userId}-${Date.now()}${ext}`);
+const avatarStorage = new CloudinaryStorage({
+  cloudinary,
+  params: {
+    folder: "avatars",
+    allowed_formats: ["jpg", "jpeg", "png", "webp", "gif"],
+    transformation: [{ width: 400, height: 400, crop: "fill", gravity: "face" }],
+    public_id: (req, file) =>
+      `avatar-${req.user?.id || "unknown"}-${Date.now()}-${Math.round(Math.random() * 1e6)}`,
   },
 });
 

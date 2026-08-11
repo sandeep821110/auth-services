@@ -15,7 +15,7 @@ const ALL_PERMISSIONS = [
 
 export const listAdmins = async (req, res) => {
   try {
-    const admins = await User.find({ role: "admin" }).select("-password -__v").sort({ createdAt: -1 });
+    const admins = await User.find({ role: "admin" }).select("-__v").sort({ createdAt: -1 });
     res.json({ success: true, data: admins });
   } catch (err) {
     logger.error("listAdmins error:", err.message);
@@ -25,7 +25,7 @@ export const listAdmins = async (req, res) => {
 
 export const getAdminById = async (req, res) => {
   try {
-    const admin = await User.findOne({ _id: req.params.id, role: "admin" }).select("-password -__v");
+    const admin = await User.findOne({ _id: req.params.id, role: "admin" }).select("-__v");
     if (!admin) return res.status(404).json({ success: false, message: "Admin not found" });
     res.json({ success: true, data: admin });
   } catch (err) {
@@ -119,7 +119,7 @@ const ALL_ROUTES = [
 export const listPendingAdmins = async (req, res) => {
   try {
     const admins = await User.find({ role: "admin", status: "pending" })
-      .select("-password -__v")
+      .select("-__v")
       .sort({ createdAt: -1 });
     res.json({ success: true, data: admins });
   } catch (err) {

@@ -1,9 +1,9 @@
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 import logger from "./logger.js";
+import paths from "./paths.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = paths.getProjectRoot();
 
 let disposableDomains = [];
 
@@ -19,7 +19,7 @@ const customDisposableDomains = [
 ];
 
 try {
-  const disposablePath = path.join(__dirname, "../../node_modules", "disposable-email-domains", "index.json");
+  const disposablePath = path.join(projectRoot, "node_modules", "disposable-email-domains", "index.json");
   const data = fs.readFileSync(disposablePath, "utf8");
   disposableDomains = JSON.parse(data);
   logger.info(`Loaded ${disposableDomains.length} disposable domains from package`);

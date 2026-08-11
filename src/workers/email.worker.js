@@ -22,10 +22,10 @@ function parseUserAgent(ua) {
   else if (ua.includes("Windows NT 6.3")) os = "Windows 8.1";
   else if (ua.includes("Windows NT 6.1")) os = "Windows 7";
   else if (ua.includes("Windows")) os = "Windows";
-  else if (ua.includes("Mac OS X")) os = "macOS";
-  else if (ua.includes("Linux") && !ua.includes("Android")) os = "Linux";
-  else if (ua.includes("Android")) os = "Android";
   else if (ua.includes("like Mac OS X")) os = "iOS";
+  else if (ua.includes("Mac OS X")) os = "macOS";
+  else if (ua.includes("Android")) os = "Android";
+  else if (ua.includes("Linux")) os = "Linux";
   else if (ua.includes("CrOS")) os = "ChromeOS";
 
   return { browser, os };
@@ -65,6 +65,16 @@ configDotenv();
 
 let connection;
 let channel;
+
+const MAX_DELIVERY_ATTEMPTS = 5;
+
+function getDeliveryCount(msg) {
+  const death = msg?.properties?.headers?.["x-death"];
+  if (Array.isArray(death) && death.length) {
+    return death.reduce((max, d) => Math.max(max, d.count || 0), 0);
+  }
+  return 0;
+}
 
 async function startWorker() {
   try {
@@ -395,7 +405,7 @@ async function startWorker() {
                     </div>
 
                     <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; padding: 14px 18px; margin-bottom: 24px;">
-                      <p style="margin: 0; font-size: 13px; color: #991b1b; line-height: 1.5;">Didn't recognize this activity? Please <strong>change your password</strong> immediately and contact our support team.</p>
+                      <p style="margin: 0; font-size: 13px; color: #991b1b; line-height: 1.5;">Didn't recognize this activity? Please <strong>secure your email account</strong> immediately and contact our support team.</p>
                     </div>
 
                     <div style="text-align: center; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e5e7eb;">
@@ -405,7 +415,7 @@ async function startWorker() {
                   </div>
                 </div>
               `,
-              text: `ACCOUNT SIGN-IN NOTIFICATION\n\nHello ${name},\n\nWe detected a new sign-in to your ChooseMood account.\n\nEmail: ${data.email}\nTime: ${timeStr}\nDevice: ${deviceStr}\nIP Address: ${data.ip || "Unknown"}\nLocation: ${locationStr}${location?.isp ? `\nISP: ${location.isp}` : ""}\n\nIf this was you, no further action is needed.\nIf you did not sign in, please change your password and contact support immediately.`
+              text: `ACCOUNT SIGN-IN NOTIFICATION\n\nHello ${name},\n\nWe detected a new sign-in to your ChooseMood account.\n\nEmail: ${data.email}\nTime: ${timeStr}\nDevice: ${deviceStr}\nIP Address: ${data.ip || "Unknown"}\nLocation: ${locationStr}${location?.isp ? `\nISP: ${location.isp}` : ""}\n\nIf this was you, no further action is needed.\nIf you did not sign in, please secure your email account and contact support immediately.`
             });
             break;
           }
@@ -746,7 +756,15 @@ async function startWorker() {
 
       } catch (error) {
         logger.error("Error processing message:", error);
-        channel.nack(msg, false, true); // Requeue message
+        const deliveryCount = getDeliveryCount(msg);
+        if (deliveryCount >= MAX_DELIVERY_ATTEMPTS) {
+          logger.error(
+            `Message exceeded max delivery attempts (${deliveryCount}); dropping message.`
+          );
+          channel.ack(msg);
+        } else {
+          channel.nack(msg, false, true);
+        }
       }
     }, { noAck: false });
 

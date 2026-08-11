@@ -12,31 +12,31 @@ import { randomUUID } from "crypto";
 import {
   ACCESS_TOKEN_EXPIRES_MS,
   REFRESH_TOKEN_EXPIRES_MS,
+  COOKIE_SECURE,
+  COOKIE_SAME_SITE,
+  COOKIE_DOMAIN,
 } from "../utils/tokenConfig.js";
 
 const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const OTP_TIMEOUT = 300;
-const PASSWORD_MIN_LENGTH = 8;
-const MAX_LOGIN_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
 const isProduction = () => process.env.NODE_ENV === "production";
-const isSecure = () =>
-  isProduction() || process.env.NODE_ENV === "staging" || !!process.env.HTTPS;
+
+const baseCookieOptions = {
+  httpOnly: true,
+  secure: COOKIE_SECURE,
+  sameSite: COOKIE_SAME_SITE,
+  path: "/",
+  ...(COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}),
+};
 
 const authCookieOptions = {
-  httpOnly: true,
-  secure: isSecure(),
-  sameSite: isSecure() ? "none" : "lax",
-  path: "/",
+  ...baseCookieOptions,
   maxAge: ACCESS_TOKEN_EXPIRES_MS,
 };
 
 const refreshCookieOptions = {
-  httpOnly: true,
-  secure: isSecure(),
-  sameSite: isSecure() ? "none" : "lax",
-  path: "/",
+  ...baseCookieOptions,
   maxAge: REFRESH_TOKEN_EXPIRES_MS,
 };
 
@@ -54,7 +54,7 @@ const auditLog = (event, details = {}) => {
   logger.info(`AUDIT:${event}`, details);
 };
 
-const issueTokens = async (user, req, res) => {
+const issueTokens = async (user, req, res, sessionId) => {
   if (user.role === "admin" && user.status === "pending") {
     throw new Error("Admin account is pending approval");
   }
@@ -71,18 +71,27 @@ const issueTokens = async (user, req, res) => {
   });
 
   const refreshTokenJti = randomUUID();
+  const refreshSessionId = sessionId || randomUUID();
   const refreshToken = jwtService.signRefreshToken({
     id: user._id,
     jti: refreshTokenJti,
+    sessionId: refreshSessionId,
     tokenVersion: user.tokenVersion,
   });
 
-  const fingerprint = refreshService.createFingerprint(req);
-  await refreshService.storeRefreshToken(refreshTokenJti, user._id, fingerprint);
+  await refreshService.storeRefreshToken({
+    token: refreshToken,
+    jti: refreshTokenJti,
+    userId: user._id,
+    sessionId: refreshSessionId,
+    expiresAt: new Date(Date.now() + REFRESH_TOKEN_EXPIRES_MS),
+    userAgent: req.headers["user-agent"] || "Unknown",
+    ip: req.ip || req.connection?.remoteAddress || "Unknown",
+  });
 
   setAuthCookies(res, accessToken, refreshToken);
 
-  return { accessToken, refreshToken };
+  return { accessToken, refreshToken, sessionId: refreshSessionId };
 };
 
 const sendOTP = async (req, res) => {
@@ -381,7 +390,6 @@ const verifyOTP = async (req, res) => {
     user.verified = true;
     user.verifiedAt = new Date();
     user.otpAttempts = 0;
-    user.status = "active";
     user.lastLoginAt = new Date();
     user.lastLoginIP = req.ip || req.connection?.remoteAddress;
     user.authMethod = "otp";
@@ -444,13 +452,13 @@ const signup = async (req, res) => {
         });
     }
 
-    const { name, email, password } = req.body;
+    const { name, email } = req.body;
 
-    if (!name || typeof name !== "string" || name.trim().length < 2) {
+    if (name !== undefined && (typeof name !== "string" || name.trim().length < 2)) {
       return res
         .status(400)
         .json({
-          error: "Name is required and must be at least 2 characters",
+          error: "Name must be at least 2 characters",
           code: "INVALID_NAME",
         });
     }
@@ -482,123 +490,31 @@ const signup = async (req, res) => {
         .json({ error: "Email is too long", code: "EMAIL_TOO_LONG" });
     }
 
-    const existingUser = await User.findOne({ email: trimmedEmail });
-    if (existingUser) {
-      if (!password) {
-        if (existingUser.otpAttempts >= 5) {
-          return res
-            .status(429)
-            .json({
-              error: "Too many OTP requests. Please try again later.",
-              code: "TOO_MANY_REQUESTS",
-            });
-        }
-
-        if (existingUser.name !== name.trim()) {
-          existingUser.name = name.trim();
-        }
-        existingUser.lastOTPAt = new Date();
-        await existingUser.save();
-
-        const otp = await otpService.generateOTP(trimmedEmail);
-        const queued = await queueService.sendEmailQueue({
-          email: trimmedEmail,
-          otp,
-        });
-
-        if (!queued) {
-          logger.warn(`Signup: email queue failed for: ${trimmedEmail}, trying direct email`);
-          const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
-          if (sent) {
-            logger.info(`Signup: direct email sent to: ${trimmedEmail}`);
-            return res.status(200).json({
-              message: "OTP sent successfully",
-              expiresIn: OTP_TIMEOUT,
-            });
-          }
-          return res.status(200).json({
-            message: "OTP generated but email service unavailable",
-            otp_for_testing: !isProduction() ? otp : undefined,
-          });
-        }
-
-        auditLog("SIGNUP_OTP_SENT", { email: trimmedEmail });
-        return res.status(200).json({
-          message: "Signup OTP sent successfully. Please verify with OTP.",
-          expiresIn: OTP_TIMEOUT,
-        });
-      }
-
-      return res
-        .status(409)
-        .json({ error: "Email already registered", code: "EMAIL_EXISTS" });
-    }
-
-    if (password) {
-      if (password.length < PASSWORD_MIN_LENGTH) {
-        return res.status(400).json({
-          error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters`,
-          code: "WEAK_PASSWORD",
-        });
-      }
-
-      const user = await User.create({
-        name: name.trim(),
-        email: trimmedEmail,
-        password,
-        authMethod: "password",
-        role: "user",
-        verified: true,
-        verifiedAt: new Date(),
-        status: "active",
-      });
-
-      logger.info(`User registered with password: ${trimmedEmail}`);
-
-      const tokens = await issueTokens(user, req, res);
-
-      auditLog("PASSWORD_SIGNUP", { email: trimmedEmail, userId: user._id });
-
-      return res.status(201).json({
-        message: "Account created successfully",
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          authMethod: user.authMethod,
-        },
-        ...tokens,
-      });
-    }
-
     let user = await User.findOne({ email: trimmedEmail });
 
-    if (!user) {
-      user = await User.create({
-        name: name.trim(),
-        email: trimmedEmail,
-        role: "user",
-        status: "active",
+    if (user) {
+      if (user.status !== "active") {
+        return res.status(403).json({
+          error: `Account is ${user.status}. Contact support.`,
+          code: "ACCOUNT_INACTIVE",
+        });
+      }
+      logger.info(`Signup rejected: email already registered (${trimmedEmail})`);
+      return res.status(409).json({
+        error: "An account with this email already exists. Please login.",
+        code: "EMAIL_ALREADY_REGISTERED",
       });
-      logger.info(`New user created (signup): ${trimmedEmail}`);
-    } else {
-      if (user.otpAttempts >= 5) {
-        return res
-          .status(429)
-          .json({
-            error: "Too many OTP requests. Please try again later.",
-            code: "TOO_MANY_REQUESTS",
-          });
-      }
-
-      if (user.name !== name.trim()) {
-        user.name = name.trim();
-      }
-      user.lastOTPAt = new Date();
-      await user.save();
     }
 
+    user = await User.create({
+      ...(typeof name === "string" && name.trim() ? { name: name.trim() } : {}),
+      email: trimmedEmail,
+      role: "user",
+      status: "active",
+    });
+    logger.info(`New user created (signup): ${trimmedEmail}`);
+
+    const isAdmin = user.role === "admin";
     const otp = await otpService.generateOTP(trimmedEmail);
     const queued = await queueService.sendEmailQueue({
       email: trimmedEmail,
@@ -655,7 +571,7 @@ const login = async (req, res) => {
         });
     }
 
-    const { email, password } = req.body;
+    const { email } = req.body;
 
     if (!email || typeof email !== "string") {
       return res
@@ -696,137 +612,60 @@ const login = async (req, res) => {
       });
     }
 
-    if (user.isLocked && user.isLocked()) {
-      const remaining = Math.ceil(
-        (user.lockoutUntil - new Date()) / 1000 / 60
-      );
-      return res.status(429).json({
-        error: `Account locked. Try again in ${remaining} minutes.`,
-        code: "ACCOUNT_LOCKED",
-        remainingMinutes: remaining,
-      });
+    const now = Date.now();
+    if (
+      user.lastOTPAt &&
+      now - new Date(user.lastOTPAt).getTime() < 60 * 1000
+    ) {
+      return res
+        .status(429)
+        .json({
+          error: "Please wait before requesting another OTP",
+          code: "TOO_MANY_REQUESTS",
+        });
     }
 
-    if (password) {
-      const userWithPassword = await User.findById(user._id).select(
-        "+password"
-      );
-      if (!userWithPassword || !userWithPassword.password) {
-        return res.status(400).json({
-          error: "This account uses OTP login. Please use OTP method.",
-          code: "OTP_REQUIRED",
+    if (user.otpAttempts >= 10) {
+      auditLog("LOGIN_OTP_LIMIT", { email: trimmedEmail });
+      return res
+        .status(429)
+        .json({
+          error: "Too many OTP requests. Please try again later.",
+          code: "TOO_MANY_REQUESTS",
         });
-      }
+    }
 
-      const isMatch = await userWithPassword.comparePassword(password);
-      if (!isMatch) {
-        await userWithPassword.incrementLoginAttempts();
-        auditLog("PASSWORD_LOGIN_FAILED", {
-          email: trimmedEmail,
-          attempts: userWithPassword.failedLoginAttempts + 1,
-        });
-        return res.status(401).json({
-          error: "Invalid email or password",
-          code: "INVALID_CREDENTIALS",
-        });
-      }
+    const isAdmin = user.role === "admin";
+    const otp = await otpService.generateOTP(trimmedEmail);
+    user.otpAttempts = (user.otpAttempts || 0) + 1;
+    user.lastOTPAt = new Date();
+    await user.save();
 
-      if (userWithPassword.failedLoginAttempts > 0) {
-        await userWithPassword.resetLoginAttempts();
-      }
+    const queued = await queueService.sendEmailQueue({
+      email: trimmedEmail,
+      otp,
+    });
 
-      user = userWithPassword;
-      user.lastLoginAt = new Date();
-      user.lastLoginIP = req.ip || req.connection?.remoteAddress;
-      await user.save();
-
-      auditLog("PASSWORD_LOGIN_SUCCESS", {
-        email: trimmedEmail,
-        userId: user._id,
-      });
-
-      const loginIP = req.ip || req.connection?.remoteAddress;
-      const loginUserAgent = req.headers["user-agent"] || "Unknown";
-      queueService
-        .sendEmailQueue({
-          type: "login-notification",
-          email: user.email,
-          name: user.name || "User",
-          ip: loginIP,
-          userAgent: loginUserAgent,
-        })
-        .catch((err) => logger.error("Failed to queue login notification", err));
-    } else {
-      const now = Date.now();
-      if (
-        user.lastOTPAt &&
-        now - new Date(user.lastOTPAt).getTime() < 60 * 1000
-      ) {
-        return res
-          .status(429)
-          .json({
-            error: "Please wait before requesting another OTP",
-            code: "TOO_MANY_REQUESTS",
-          });
-      }
-
-      if (user.otpAttempts >= 10) {
-        auditLog("LOGIN_OTP_LIMIT", { email: trimmedEmail });
-        return res
-          .status(429)
-          .json({
-            error: "Too many OTP requests. Please try again later.",
-            code: "TOO_MANY_REQUESTS",
-          });
-      }
-
-      const otp = await otpService.generateOTP(trimmedEmail);
-      user.otpAttempts = (user.otpAttempts || 0) + 1;
-      user.lastOTPAt = new Date();
-      await user.save();
-
-      const queued = await queueService.sendEmailQueue({
-        email: trimmedEmail,
-        otp,
-      });
-
-      if (!queued) {
-        logger.warn(`Login: email queue failed for: ${trimmedEmail}, trying direct email`);
-        const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
-        if (sent) {
-          logger.info(`Login: direct email sent to: ${trimmedEmail}`);
-          return res.status(200).json({
-            message: "OTP sent successfully",
-            expiresIn: OTP_TIMEOUT,
-          });
-        }
+    if (!queued) {
+      logger.warn(`Login: email queue failed for: ${trimmedEmail}, trying direct email`);
+      const sent = await sendDirectEmail({ email: trimmedEmail, otp, type: isAdmin ? "otp-admin" : "otp" });
+      if (sent) {
+        logger.info(`Login: direct email sent to: ${trimmedEmail}`);
         return res.status(200).json({
-          message: "OTP generated but email service unavailable",
-          otp_for_testing: !isProduction() ? otp : undefined,
+          message: "OTP sent successfully",
+          expiresIn: OTP_TIMEOUT,
         });
       }
-
-      auditLog("LOGIN_OTP_SENT", { email: trimmedEmail });
       return res.status(200).json({
-        message: "Login OTP sent successfully. Please verify with OTP.",
-        expiresIn: OTP_TIMEOUT,
+        message: "OTP generated but email service unavailable",
+        otp_for_testing: !isProduction() ? otp : undefined,
       });
     }
 
-    const tokens = await issueTokens(user, req, res);
-
-    res.status(200).json({
-      message: "Login successful",
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        adminLevel: user.adminLevel,
-        authMethod: user.authMethod,
-        avatar: user.avatar,
-      },
-      ...tokens,
+    auditLog("LOGIN_OTP_SENT", { email: trimmedEmail });
+    return res.status(200).json({
+      message: "Login OTP sent successfully. Please verify with OTP.",
+      expiresIn: OTP_TIMEOUT,
     });
   } catch (err) {
     logger.error("Error in login:", err);
@@ -860,22 +699,26 @@ const refreshToken = async (req, res) => {
         });
     }
 
-    const fingerprint = refreshService.createFingerprint(req);
-    const result = await refreshService.verifyAndConsumeRefreshToken(
-      decoded.jti,
-      decoded.id,
-      fingerprint
-    );
+    const tokenHash = refreshService.hashToken(tokenFromCookie);
+    const result = await refreshService.verifyAndRotate({
+      jti: decoded.jti,
+      userId: decoded.id,
+      tokenHash,
+    });
 
     if (!result.valid) {
       logger.warn(
         `Refresh token reuse detected for user ${decoded.id}. reason: ${result.reason}`
       );
-      if (result.reason === "fingerprint_mismatch") {
-        await sessionService.revokeAllSessions(decoded.id);
-        await User.findByIdAndUpdate(decoded.id, {
-          $inc: { tokenVersion: 1 },
-        });
+      if (
+        result.reason === "revoked" ||
+        result.reason === "hash_mismatch" ||
+        result.reason === "not_found"
+      ) {
+        await sessionService.revokeSessionBySessionId(
+          decoded.id,
+          decoded.sessionId
+        );
         auditLog("TOKEN_THEFT_DETECTED", {
           userId: decoded.id,
           reason: result.reason,
@@ -943,7 +786,7 @@ const getProfile = async (req, res) => {
   try {
     const userId = req.user.id;
     const user = await User.findById(userId).select(
-      "-otpAttempts -lastOTPAt -__v -password"
+      "-otpAttempts -lastOTPAt -__v"
     );
 
     if (!user) {
@@ -989,17 +832,13 @@ const logout = async (req, res) => {
 const listSessions = async (req, res) => {
   try {
     const userId = req.user.id;
-    const sessions = await sessionService.listSessions(userId);
     const currentJti = req.cookies.refreshToken
       ? jwtService.decodeToken(req.cookies.refreshToken)?.jti
       : null;
 
-    const enriched = sessions.map((s) => ({
-      ...s,
-      isCurrent: s.jti === currentJti,
-    }));
+    const sessions = await sessionService.listSessions(userId, currentJti);
 
-    res.status(200).json({ sessions: enriched, count: enriched.length });
+    res.status(200).json({ sessions, count: sessions.length });
   } catch (err) {
     logger.error("Error listing sessions:", err);
     res
@@ -1064,68 +903,6 @@ const revokeAllSessions = async (req, res) => {
   }
 };
 
-const changePassword = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { currentPassword, newPassword } = req.body;
-
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({
-        error: "Current password and new password are required",
-        code: "MISSING_FIELDS",
-      });
-    }
-
-    if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      return res.status(400).json({
-        error: `New password must be at least ${PASSWORD_MIN_LENGTH} characters`,
-        code: "WEAK_PASSWORD",
-      });
-    }
-
-    const user = await User.findById(userId).select("+password");
-    if (!user) {
-      return res
-        .status(404)
-        .json({ error: "User not found", code: "USER_NOT_FOUND" });
-    }
-
-    if (!user.password) {
-      return res.status(400).json({
-        error: "No password set. Use OTP login or set a password first.",
-        code: "NO_PASSWORD",
-      });
-    }
-
-    const isMatch = await user.comparePassword(currentPassword);
-    if (!isMatch) {
-      return res
-        .status(401)
-        .json({ error: "Current password is incorrect", code: "INVALID_PASSWORD" });
-    }
-
-    user.password = newPassword;
-    user.passwordChangedAt = new Date();
-    user.tokenVersion += 1;
-    await user.save();
-
-    await sessionService.revokeAllSessions(userId);
-    clearAuthCookies(res);
-
-    auditLog("PASSWORD_CHANGED", { userId });
-
-    res.status(200).json({
-      message: "Password changed successfully. Please login again.",
-      code: "PASSWORD_CHANGED",
-    });
-  } catch (err) {
-    logger.error("Error changing password:", err);
-    res
-      .status(500)
-      .json({ error: "Failed to change password", code: "SERVER_ERROR" });
-  }
-};
-
 const completeProfile = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -1174,7 +951,7 @@ const completeProfile = async (req, res) => {
     const user = await User.findByIdAndUpdate(userId, updateData, {
       new: true,
       runValidators: true,
-    }).select("-otpAttempts -lastOTPAt -__v -password");
+    }).select("-otpAttempts -lastOTPAt -__v");
 
     if (!user) {
       return res.status(404).json({
@@ -1222,14 +999,6 @@ const setupAdmin = async (req, res) => {
 
     const { name, email, secretKey, adminLevel } = req.body;
 
-    const expectedKey =
-      process.env.ADMIN_SETUP_SECRET || "admin-setup-key-2024";
-    if (secretKey !== expectedKey) {
-      return res
-        .status(403)
-        .json({ error: "Invalid setup key", code: "FORBIDDEN" });
-    }
-
     if (!email || !validateEmail(email)) {
       return res
         .status(400)
@@ -1242,6 +1011,20 @@ const setupAdmin = async (req, res) => {
     const trimmedEmail = email.trim().toLowerCase();
     const existingAdminCount = await User.countDocuments({ role: "admin", status: "active" });
     const isFirstAdmin = existingAdminCount === 0;
+
+    const expectedKey = process.env.ADMIN_SETUP_SECRET;
+    if (expectedKey) {
+      if (secretKey !== expectedKey) {
+        return res
+          .status(403)
+          .json({ error: "Invalid setup key", code: "FORBIDDEN" });
+      }
+    } else if (!isFirstAdmin) {
+      return res.status(403).json({
+        error: "Admin setup key not configured. Set ADMIN_SETUP_SECRET to create additional admins.",
+        code: "SETUP_KEY_NOT_CONFIGURED",
+      });
+    }
 
     let user = await User.findOne({ email: trimmedEmail });
 
@@ -1271,7 +1054,7 @@ const setupAdmin = async (req, res) => {
     }
 
     if (isFirstAdmin) {
-      const tokens = await issueTokens(user, req, res);
+    const tokens = await issueTokens(user, req, res);
 
       auditLog("ADMIN_SETUP", { email: trimmedEmail, adminLevel: level });
 
@@ -1322,7 +1105,6 @@ export {
   listSessions,
   revokeSessionById,
   revokeAllSessions,
-  changePassword,
   completeProfile,
   setupAdmin,
 };
@@ -1339,7 +1121,6 @@ export default {
   listSessions,
   revokeSessionById,
   revokeAllSessions,
-  changePassword,
   completeProfile,
   setupAdmin,
 };

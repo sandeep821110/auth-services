@@ -26,6 +26,14 @@ const connectDB = async () => {
 
     logger.info("MongoDB Connected Successfully");
 
+    try {
+      const { default: RefreshToken } = await import("../models/refreshToken.model.js");
+      await RefreshToken.syncIndexes();
+      logger.info("RefreshToken indexes ensured (TTL auto-delete active)");
+    } catch (indexError) {
+      logger.warn("Failed to ensure RefreshToken indexes:", indexError.message);
+    }
+
     mongoose.connection.on("disconnected", () => {
       isConnected = false;
       logger.warn("MongoDB disconnected");

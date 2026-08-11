@@ -63,9 +63,9 @@ describe("tokenConfig", () => {
     it("should use defaults when env vars not set", async () => {
       const config = await import("../tokenConfig.js");
       expect(config.ACCESS_TOKEN_EXPIRES).toBe("15m");
-      expect(config.REFRESH_TOKEN_EXPIRES).toBe("7d");
+      expect(config.REFRESH_TOKEN_EXPIRES).toBe("30d");
       expect(config.ACCESS_TOKEN_EXPIRES_MS).toBe(15 * 60 * 1000);
-      expect(config.REFRESH_TOKEN_EXPIRES_MS).toBe(7 * 24 * 60 * 60 * 1000);
+      expect(config.REFRESH_TOKEN_EXPIRES_MS).toBe(30 * 24 * 60 * 60 * 1000);
     });
 
     it("should read from env vars", async () => {

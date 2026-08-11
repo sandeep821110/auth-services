@@ -4,24 +4,18 @@ import cors from "cors";
 import morgan from "morgan";
 import logger from "./utils/logger.js";
 import cookieParser from "cookie-parser";
-import session from "express-session";
-import passport from "passport";
 import mongoose from "mongoose";
 import path from "path";
-import { fileURLToPath } from "url";
 import { globalLimiter } from "./middleware/rateLimiter.middleware.js";
-import { configurePassport } from "./config/passport.js";
+import paths from "./utils/paths.js";
 
 import authRoutes from "./routes/auth.routes.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const projectRoot = paths.getProjectRoot();
 
 const app = express();
 
 app.set("trust proxy", 1);
-
-configurePassport();
 
 app.use(
   helmet({
@@ -29,11 +23,11 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://*.googleusercontent.com", "https://api.dicebear.com"],
-        connectSrc: ["'self'", "https://accounts.google.com"],
-        frameSrc: ["'self'", "https://accounts.google.com"],
+        imgSrc: ["'self'", "data:", "https://api.dicebear.com"],
+        connectSrc: ["'self'"],
+        frameSrc: ["'self'"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
         objectSrc: ["'none'"],
         upgradeInsecureRequests: [],
@@ -72,22 +66,6 @@ app.use(
     credentials: true,
   })
 );
-
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || "session-secret-change-in-production",
-    resave: false,
-    saveUninitialized: false,
-    cookie: {
-      secure: process.env.NODE_ENV === "production",
-      httpOnly: true,
-      maxAge: 24 * 60 * 60 * 1000,
-    },
-  })
-);
-
-app.use(passport.initialize());
-app.use(passport.session());
 
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
@@ -165,7 +143,7 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
+  app.use("/uploads", express.static(path.join(projectRoot, "uploads")));
 
 app.use("/api/auth", globalLimiter);
 app.use("/api/auth", authRoutes);

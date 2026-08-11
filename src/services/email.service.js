@@ -35,7 +35,7 @@ export const sendDirectEmail = async ({ email, otp, type = "otp" }) => {
 
     const from = process.env.EMAIL_FROM || process.env.EMAIL_USER || process.env.EMAIL;
 
-    const isOtpAdmin = type === "admin";
+    const isOtpAdmin = type === "admin" || type === "otp-admin";
     const title = isOtpAdmin ? "ChooseMood Admin" : "ChooseMood";
     const subtitle = isOtpAdmin ? "Administrator Verification" : "Verification Code";
 

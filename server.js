@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import app from "./src/app.js";
 import connectDB, { waitForMongoConnection } from "./src/config/mongodb.js";
 import { connectRabbit } from "./src/config/rabbitmq.js";
+import { cleanupSessions } from "./src/services/session.service.js";
 import logger from "./src/utils/logger.js";
 import https from "https";
 import fs from "fs";
@@ -28,9 +29,24 @@ async function start() {
   try {
     logger.info("Initializing Auth Service...");
     
+    // Process-level error handlers: log then exit so the supervisor can restart
+    process.on("unhandledRejection", (reason) => {
+      logger.error("Unhandled promise rejection:", reason);
+    });
+    process.on("uncaughtException", (error) => {
+      logger.error("Uncaught exception:", error);
+      process.exit(1);
+    });
+
     // Connect to MongoDB with retry
     logger.info("Connecting to MongoDB...");
     await connectDB();
+
+    if (!process.env.JWT_ACCESS_SECRET || !process.env.JWT_REFRESH_SECRET) {
+      throw new Error(
+        "JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be set. Refusing to start."
+      );
+    }
     
     // Wait for MongoDB to be ready (useful for slow connections)
     const mongoReady = await waitForMongoConnection(20000);
@@ -52,6 +68,33 @@ async function start() {
       }
       logger.warn("RabbitMQ not available - email queue functionality disabled");
     }
+
+    // Auto-delete expired/invalid sessions from the database periodically
+    const cleanupIntervalMinutes =
+      parseInt(process.env.SESSION_CLEANUP_INTERVAL_MINUTES, 10) || 1;
+    const revokedCleanupAgeMinutes =
+      parseInt(process.env.SESSION_REVOKED_CLEANUP_AGE_MINUTES, 10) || 5;
+    const runSessionCleanup = async () => {
+      try {
+        const deleted = await cleanupSessions({
+          maxRevokedAgeMs: revokedCleanupAgeMinutes * 60 * 1000,
+        });
+        if (deleted > 0) {
+          logger.info(`Session cleanup removed ${deleted} session(s)`);
+        }
+      } catch (err) {
+        logger.error("Session cleanup job failed:", err);
+      }
+    };
+    runSessionCleanup();
+    const cleanupTimer = setInterval(
+      runSessionCleanup,
+      cleanupIntervalMinutes * 60 * 1000
+    );
+    cleanupTimer.unref();
+    logger.info(
+      `Session auto-cleanup scheduled every ${cleanupIntervalMinutes} min`
+    );
 
     // Start server
     if (!server) {

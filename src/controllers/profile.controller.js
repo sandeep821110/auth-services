@@ -2,11 +2,56 @@ import User from "../models/user.model.js";
 import logger from "../utils/logger.js";
 import path from "path";
 import fs from "fs";
-import { fileURLToPath } from "url";
+import paths from "../utils/paths.js";
+import cloudinary from "../config/cloudinary.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const avatarsDir = path.resolve(__dirname, "../../uploads/avatars");
+const projectRoot = paths.getProjectRoot();
+
+const isCloudinaryUrl = (url) =>
+  typeof url === "string" && url.includes("res.cloudinary.com");
+
+function extractPublicId(url) {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split("/");
+    const idx = parts.indexOf("upload");
+    if (idx === -1) return null;
+    let rest = parts.slice(idx + 1).join("/");
+    rest = rest.replace(/^v\d+\//, "");
+    rest = rest.replace(/\.(jpg|jpeg|png|webp|gif|bmp|svg|tiff|heic)$/i, "");
+    return rest || null;
+  } catch {
+    return null;
+  }
+}
+
+function removeLocalFile(filePath) {
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch (err) {
+    logger.warn(`Failed to remove old avatar file: ${filePath}`, err.message);
+  }
+}
+
+async function removeCloudinaryFile(publicId) {
+  try {
+    if (!publicId) return;
+    await cloudinary.uploader.destroy(publicId);
+  } catch (err) {
+    logger.warn(`Failed to delete cloudinary avatar: ${publicId}`, err.message);
+  }
+}
+
+async function removeOldAvatar(user) {
+  if (!user.avatar) return;
+  if (user.avatar.startsWith("/uploads/avatars/")) {
+    removeLocalFile(path.join(projectRoot, user.avatar));
+  } else if (isCloudinaryUrl(user.avatar)) {
+    await removeCloudinaryFile(extractPublicId(user.avatar));
+  }
+}
 
 export const uploadAvatar = async (req, res) => {
   try {
@@ -17,16 +62,13 @@ export const uploadAvatar = async (req, res) => {
     const userId = req.user.id;
     const user = await User.findById(userId);
     if (!user) {
-      removeFile(req.file.path);
+      await removeCloudinaryFile(req.file.filename);
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    if (user.avatar && user.avatar.startsWith("/uploads/avatars/")) {
-      const oldPath = path.resolve(__dirname, "../..", user.avatar);
-      removeFile(oldPath);
-    }
+    await removeOldAvatar(user);
 
-    const avatarUrl = `/uploads/avatars/${req.file.filename}`;
+    const avatarUrl = req.file.path;
     user.avatar = avatarUrl;
     await user.save();
 
@@ -38,7 +80,7 @@ export const uploadAvatar = async (req, res) => {
       data: { avatar: avatarUrl },
     });
   } catch (err) {
-    if (req.file) removeFile(req.file.path);
+    if (req.file) await removeCloudinaryFile(req.file.filename);
     logger.error("uploadAvatar error:", err.message);
     res.status(500).json({ success: false, message: "Failed to upload avatar" });
   }
@@ -52,10 +94,7 @@ export const deleteAvatar = async (req, res) => {
       return res.status(404).json({ success: false, message: "User not found" });
     }
 
-    if (user.avatar && user.avatar.startsWith("/uploads/avatars/")) {
-      const filePath = path.resolve(__dirname, "../..", user.avatar);
-      removeFile(filePath);
-    }
+    await removeOldAvatar(user);
 
     user.avatar = null;
     await user.save();
@@ -72,13 +111,3 @@ export const deleteAvatar = async (req, res) => {
     res.status(500).json({ success: false, message: "Failed to remove avatar" });
   }
 };
-
-function removeFile(filePath) {
-  try {
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-  } catch (err) {
-    logger.warn(`Failed to remove old avatar file: ${filePath}`, err.message);
-  }
-}

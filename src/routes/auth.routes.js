@@ -1,9 +1,7 @@
 import express from "express";
-import passport from "passport";
 import authController from "../controllers/auth.controller.js";
 import * as adminController from "../controllers/admin.controller.js";
 import * as profileController from "../controllers/profile.controller.js";
-import oauthController from "../controllers/oauth.controller.js";
 import authMiddleware from "../middleware/auth.middleware.js";
 import uploadAvatar from "../middleware/upload.middleware.js";
 import {
@@ -29,7 +27,6 @@ router.post("/logout", authMiddleware.authenticate, authController.logout);
 router.get("/sessions", authMiddleware.authenticate, authController.listSessions);
 router.delete("/sessions", authMiddleware.authenticate, authController.revokeAllSessions);
 router.delete("/sessions/:jti", authMiddleware.authenticate, authController.revokeSessionById);
-router.post("/change-password", authMiddleware.authenticate, authController.changePassword);
 router.post("/complete-profile", authMiddleware.authenticate, authController.completeProfile);
 
 // Superadmin: admin management
@@ -48,15 +45,5 @@ router.post("/admin/:id/reject", authMiddleware.authenticate, superadminOnly, ad
 router.put("/admin/:id/routes", authMiddleware.authenticate, superadminOnly, adminController.assignRoutes);
 router.get("/admin/:id/routes", authMiddleware.authenticate, superadminOnly, adminController.getAdminRoutes);
 router.delete("/admin/:id", authMiddleware.authenticate, superadminOnly, adminController.deleteAdmin);
-
-router.get("/google", passport.authenticate("google", { session: false, scope: ["profile", "email"] }));
-router.get(
-  "/google/callback",
-  passport.authenticate("google", { session: false, failureRedirect: "/api/auth/google/failure" }),
-  oauthController.googleCallback
-);
-router.get("/google/failure", (req, res) => {
-  res.status(401).json({ error: "Google authentication failed", code: "OAUTH_FAILED" });
-});
 
 export default router;

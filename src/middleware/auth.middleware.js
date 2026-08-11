@@ -70,7 +70,7 @@ async function authenticate(req, res, next) {
       email: user.email,
       role: user.role,
       name: user.name,
-      adminLevel: user.adminLevel || "superadmin",
+      adminLevel: user.adminLevel,
       permissions: user.permissions || [],
     };
 

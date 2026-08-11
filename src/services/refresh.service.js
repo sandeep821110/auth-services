@@ -1,117 +1,108 @@
-import redis from "../config/redis.js";
-import logger from "../utils/logger.js";
 import crypto from "crypto";
-import { REFRESH_TOKEN_TTL_SECONDS, MAX_CONCURRENT_SESSIONS } from "../utils/tokenConfig.js";
+import RefreshToken from "../models/refreshToken.model.js";
+import logger from "../utils/logger.js";
+import { MAX_CONCURRENT_SESSIONS } from "../utils/tokenConfig.js";
 
-export function createFingerprint(req) {
-  const components = [
-    req.ip || req.connection?.remoteAddress || "unknown",
-    req.headers["user-agent"] || "unknown",
-    req.headers["accept-language"] || "unknown",
-    req.headers["sec-ch-ua"] || "unknown",
-  ];
-  return crypto.createHash("sha256").update(components.join("|")).digest("hex");
+export function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export async function storeRefreshToken(jti, userId, fingerprint) {
+export async function storeRefreshToken({
+  token,
+  jti,
+  userId,
+  sessionId,
+  expiresAt,
+  userAgent,
+  ip,
+}) {
   try {
-    const key = `refresh:${jti}`;
-    await redis.set(key, `${userId}:${fingerprint}`, { EX: REFRESH_TOKEN_TTL_SECONDS });
+    const tokenHash = hashToken(token);
 
-    const userTokensKey = `user_tokens:${userId}`;
-    await redis.sAdd(userTokensKey, jti);
-    await redis.expire(userTokensKey, REFRESH_TOKEN_TTL_SECONDS);
+    const doc = await RefreshToken.create({
+      tokenHash,
+      jti,
+      user: userId,
+      sessionId,
+      expiresAt,
+      userAgent,
+      ip,
+    });
 
-    const sessionCount = await redis.sCard(userTokensKey);
-    if (sessionCount > MAX_CONCURRENT_SESSIONS) {
-      const oldestJti = await redis.sPop(userTokensKey);
-      if (oldestJti) {
-        await redis.del(`refresh:${oldestJti}`);
-        logger.warn(`Evicted oldest session for user ${userId} (limit: ${MAX_CONCURRENT_SESSIONS})`);
+    try {
+      const active = await RefreshToken.find({
+        user: userId,
+        revoked: false,
+      }).sort({ createdAt: 1 });
+      if (active.length > MAX_CONCURRENT_SESSIONS) {
+        const stale = active
+          .slice(0, active.length - MAX_CONCURRENT_SESSIONS)
+          .map((d) => d._id);
+        if (stale.length) {
+          // Mark stale sessions revoked; the periodic cleanup deletes them
+          // from the database within 5 minutes (theft-detection window).
+          await RefreshToken.updateMany(
+            { _id: { $in: stale } },
+            { $set: { revoked: true, revokedAt: new Date() } }
+          );
+          logger.warn(
+            `Evicted ${stale.length} stale session(s) for user ${userId} (limit: ${MAX_CONCURRENT_SESSIONS})`
+          );
+        }
       }
+    } catch (err) {
+      logger.error("Error enforcing concurrent session limit:", err);
     }
 
     logger.info(`Refresh token stored for user ${userId}`);
-    return true;
+    return doc;
   } catch (error) {
     logger.error("Error storing refresh token:", error);
     throw error;
   }
 }
 
-export async function verifyAndConsumeRefreshToken(jti, userId, fingerprint) {
+export async function verifyAndRotate({ jti, userId, tokenHash }) {
   try {
-    const key = `refresh:${jti}`;
-    const data = await redis.get(key);
+    const doc = await RefreshToken.findOne({ jti });
+    if (!doc) return { valid: false, reason: "not_found" };
 
-    if (!data) return { valid: false, reason: "not_found" };
-
-    const parts = data.split(":");
-    const storedUserId = parts[0];
-    const storedFingerprint = parts.slice(1).join(":");
-
-    if (storedUserId !== String(userId)) {
-      await redis.del(key);
+    if (String(doc.user) !== String(userId)) {
       return { valid: false, reason: "user_mismatch" };
     }
 
-    if (storedFingerprint !== fingerprint) {
-      await redis.del(key);
-      return { valid: false, reason: "fingerprint_mismatch" };
+    if (doc.revoked) {
+      // Old/revoked token no longer works. Keep the document for the 5-minute
+      // theft-detection window; the periodic cleanup auto-deletes it.
+      return { valid: false, reason: "revoked" };
     }
 
-    const result = await redis.del(key);
-    if (result === 0) return { valid: false, reason: "not_found" };
+    if (doc.expiresAt && new Date(doc.expiresAt).getTime() <= Date.now()) {
+      // Session no longer works. The expiresAt TTL index auto-deletes it.
+      return { valid: false, reason: "expired" };
+    }
 
-    const userTokensKey = `user_tokens:${userId}`;
-    await redis.sRem(userTokensKey, jti);
+    if (doc.tokenHash !== tokenHash) {
+      return { valid: false, reason: "hash_mismatch" };
+    }
 
-    return { valid: true };
+    doc.lastUsedAt = new Date();
+    doc.revoked = true;
+    doc.revokedAt = new Date();
+    await doc.save();
+
+    // Old token has been rotated out — keep it revoked for the 5-minute
+    // theft-detection window; the periodic cleanup auto-deletes it.
+
+    return { valid: true, sessionId: doc.sessionId };
   } catch (error) {
-    logger.error("Error consuming refresh token:", error);
+    logger.error("Error verifying refresh token:", error);
     return { valid: false, reason: "error" };
   }
 }
 
-export async function revokeRefreshToken(jti) {
-  try {
-    const key = `refresh:${jti}`;
-    const data = await redis.get(key);
-    if (data) {
-      const userId = data.split(":")[0];
-      const userTokensKey = `user_tokens:${userId}`;
-      await redis.sRem(userTokensKey, jti);
-    }
-    return redis.del(key);
-  } catch (error) {
-    logger.error("Error revoking refresh token:", error);
-    throw error;
-  }
-}
-
-export async function revokeAllUserTokens(userId) {
-  try {
-    const userTokensKey = `user_tokens:${userId}`;
-    const jtis = await redis.sMembers(userTokensKey);
-
-    if (jtis.length > 0) {
-      const keys = jtis.map((jti) => `refresh:${jti}`);
-      await redis.del(keys);
-      logger.info(`Revoked ${jtis.length} tokens for user ${userId}`);
-    }
-
-    await redis.del(userTokensKey);
-    return jtis.length;
-  } catch (error) {
-    logger.error("Error revoking all user tokens:", error);
-    throw error;
-  }
-}
-
 export default {
-  createFingerprint,
+  hashToken,
   storeRefreshToken,
-  verifyAndConsumeRefreshToken,
-  revokeRefreshToken,
-  revokeAllUserTokens,
+  verifyAndRotate,
 };

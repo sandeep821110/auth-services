@@ -5,29 +5,40 @@ import { ACCESS_TOKEN_EXPIRES, REFRESH_TOKEN_EXPIRES, JWT_ACCESS_GRACE } from ".
 const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET;
 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET;
 
-if (!ACCESS_SECRET || !REFRESH_SECRET) {
-  logger.error("JWT secrets not defined. Set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET.");
-  process.exit(1);
-}
-
 const VALID_ADMIN_LEVELS = ["superadmin", "manager", "support"];
 const VALID_STATUSES = ["active", "inactive", "suspended", "pending"];
 
+const getSecrets = () => {
+  const access = process.env.JWT_ACCESS_SECRET;
+  const refresh = process.env.JWT_REFRESH_SECRET;
+  if (!access || !refresh) {
+    throw new Error(
+      "JWT secrets not defined. Set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET."
+    );
+  }
+  return { access, refresh };
+};
+
 export const signAccessToken = (payload) => {
   try {
-    const rawLevel = payload.adminLevel || "superadmin";
-    const rawStatus = payload.status || "active";
+    const { access } = getSecrets();
+    const rawLevel = VALID_ADMIN_LEVELS.includes(payload.adminLevel)
+      ? payload.adminLevel
+      : null;
+    const rawStatus = VALID_STATUSES.includes(payload.status)
+      ? payload.status
+      : null;
     const claims = {
       id: payload.id,
       email: payload.email,
       role: payload.role,
-      adminLevel: VALID_ADMIN_LEVELS.includes(rawLevel) ? rawLevel : "superadmin",
       permissions: payload.permissions || [],
       routes: payload.routes || [],
-      status: VALID_STATUSES.includes(rawStatus) ? rawStatus : "active",
       tokenVersion: payload.tokenVersion || 0,
     };
-    return jwt.sign(claims, ACCESS_SECRET, { expiresIn: ACCESS_TOKEN_EXPIRES });
+    if (rawLevel) claims.adminLevel = rawLevel;
+    if (rawStatus) claims.status = rawStatus;
+    return jwt.sign(claims, access, { expiresIn: ACCESS_TOKEN_EXPIRES });
   } catch (error) {
     logger.error("Error signing access token:", error);
     throw error;
@@ -36,7 +47,8 @@ export const signAccessToken = (payload) => {
 
 export const verifyAccessToken = (token) => {
   try {
-    const decoded = jwt.verify(token, ACCESS_SECRET, {
+    const { access } = getSecrets();
+    const decoded = jwt.verify(token, access, {
       clockTolerance: JWT_ACCESS_GRACE,
     });
     return decoded;
@@ -52,9 +64,15 @@ export const verifyAccessToken = (token) => {
 
 export const signRefreshToken = (payload) => {
   try {
+    const { refresh } = getSecrets();
     return jwt.sign(
-      { id: payload.id, jti: payload.jti, tokenVersion: payload.tokenVersion || 0 },
-      REFRESH_SECRET,
+      {
+        id: payload.id,
+        jti: payload.jti,
+        sessionId: payload.sessionId,
+        tokenVersion: payload.tokenVersion || 0,
+      },
+      refresh,
       { expiresIn: REFRESH_TOKEN_EXPIRES }
     );
   } catch (error) {
@@ -65,7 +83,8 @@ export const signRefreshToken = (payload) => {
 
 export const verifyRefreshToken = (token) => {
   try {
-    return jwt.verify(token, REFRESH_SECRET, {
+    const { refresh } = getSecrets();
+    return jwt.verify(token, refresh, {
       clockTolerance: JWT_ACCESS_GRACE,
     });
   } catch (error) {
