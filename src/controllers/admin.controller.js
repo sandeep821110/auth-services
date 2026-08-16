@@ -84,7 +84,7 @@ export const updateAdminLevel = async (req, res) => {
     if (adminLevel !== "superadmin") {
       admin.permissions = admin.permissions || [];
       if (wasSuperadmin) {
-        admin.routes = undefined;
+        admin.routes = [];
       }
     }
     admin.tokenVersion = (admin.tokenVersion || 0) + 1;

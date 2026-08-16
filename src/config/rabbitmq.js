@@ -8,6 +8,12 @@ let channel;
 let connection;
 
 async function connectRabbit() {
+  if (!process.env.RABBIT_URL) {
+    logger.warn("RABBIT_URL not set - running without RabbitMQ (email queue disabled)");
+    channel = null;
+    connection = null;
+    return;
+  }
   try {
     const rabbitUrl = process.env.RABBIT_URL || "amqp://localhost:5672";
 

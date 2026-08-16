@@ -63,7 +63,7 @@ const issueTokens = async (user, req, res, sessionId) => {
     id: user._id,
     email: user.email,
     role: user.role,
-    adminLevel: user.adminLevel || "superadmin",
+    adminLevel: user.adminLevel || null,
     permissions: user.permissions || [],
     routes: user.routes || [],
     status: user.status || "active",

@@ -62,10 +62,6 @@ async function start() {
       await connectRabbit();
       logger.info("RabbitMQ connected successfully");
     } catch (error) {
-      if (process.env.NODE_ENV === "production") {
-        logger.error("RabbitMQ connection required in production");
-        throw error;
-      }
       logger.warn("RabbitMQ not available - email queue functionality disabled");
     }
 
